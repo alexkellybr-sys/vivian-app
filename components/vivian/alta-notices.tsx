@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { Home, Trash2 } from "lucide-react"
 import { useGps } from "./gps-monitor"
 
-function chime() {
+export function chime() {
   try {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     const ctx = new AC()

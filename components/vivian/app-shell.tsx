@@ -223,17 +223,17 @@ export function AppShell({ painel = false }: { painel?: boolean }) {
 }
 
 function AlarmBell({ onClick }: { onClick: () => void }) {
-  const { alarms } = useGps()
+  const { alarms, trackerAlerts } = useGps()
   return (
     <button aria-label="Alertas" onClick={onClick} className="relative">
       <Bell className="w-5 h-5" />
-      {alarms.length > 0 && <span className="absolute -top-2 -right-2 bg-red-600 text-white text-[10px] font-bold rounded-full w-4 h-4 grid place-items-center">{alarms.length}</span>}
+      {alarms.length + trackerAlerts.length > 0 && <span className="absolute -top-2 -right-2 bg-red-600 text-white text-[10px] font-bold rounded-full w-4 h-4 grid place-items-center">{alarms.length + trackerAlerts.length}</span>}
     </button>
   )
 }
 
 function BottomNav({ screen, onNavigate }: { screen: ScreenId; onNavigate: (s: ScreenId) => void }) {
-  const { alarms } = useGps()
+  const { alarms, trackerAlerts } = useGps()
   const item = (s: ScreenId, icon: React.ReactNode, label: string, badge = 0) => (
     <button aria-label={label} className={`relative flex flex-col items-center text-[10px] font-bold ${screen === s ? "text-foreground" : "text-foreground/55"}`} onClick={() => onNavigate(s)}>
       {icon}
@@ -245,14 +245,14 @@ function BottomNav({ screen, onNavigate }: { screen: ScreenId; onNavigate: (s: S
     <nav className="absolute bottom-0 w-full h-[70px] bg-gradient-to-br from-accent via-[#F9E498] to-primary flex justify-around items-center rounded-t-[20px] z-50">
       {item("home", <Home className="w-6 h-6" />, "Início")}
       {item("list", <Users className="w-6 h-6" />, "Pacientes")}
-      {item("alerts", <Bell className="w-6 h-6" />, "Alertas", alarms.length)}
+      {item("alerts", <Bell className="w-6 h-6" />, "Alertas", alarms.length + trackerAlerts.length)}
       {item("profile", <Settings className="w-6 h-6" />, "Perfil")}
     </nav>
   )
 }
 
 function DesktopBar({ screen, onNavigate }: { screen: ScreenId; onNavigate: (s: ScreenId) => void }) {
-  const { alarms, soundReady, enableSound } = useGps()
+  const { alarms, soundReady, enableSound, trackerAlerts } = useGps()
   const btn = (s: ScreenId, label: string, icon: React.ReactNode, badge = 0) => (
     <button onClick={() => onNavigate(s)} className={`relative flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold ${screen === s ? "bg-white/70" : "hover:bg-white/40"}`}>
       {icon}
@@ -270,7 +270,7 @@ function DesktopBar({ screen, onNavigate }: { screen: ScreenId; onNavigate: (s: 
         {!soundReady && (
           <button onClick={enableSound} className="rounded-full bg-white px-4 py-2 text-sm font-bold">🔊 Ativar som do alarme</button>
         )}
-        {btn("alerts", "Alertas", <Bell className="w-4 h-4" />, alarms.length)}
+        {btn("alerts", "Alertas", <Bell className="w-4 h-4" />, alarms.length + trackerAlerts.length)}
         {btn("profile", getNurse() || "Perfil", <User className="w-4 h-4" />)}
       </div>
     </header>

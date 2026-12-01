@@ -4,7 +4,7 @@ import { Volume2 } from "lucide-react"
 import { useGps } from "./gps-monitor"
 
 export function AlertsScreen({ onOpen }: { onOpen: (nfc: string) => void }) {
-  const { alarms, state, error, soundReady, enableSound, trend } = useGps()
+  const { alarms, state, error, soundReady, enableSound, trend, trackerAlerts } = useGps()
   const name = (nfc: string) => state?.pulseiras.find((p) => p.nfc === nfc)?.bebe || ""
   const ok = (state?.posicoes || []).filter((p) => p.situacao !== "FORA")
 
@@ -25,6 +25,14 @@ export function AlertsScreen({ onOpen }: { onOpen: (nfc: string) => void }) {
             Setor {a.setor} · {a.distancia} m da cerca {trend[a.nfc] && trend[a.nfc] !== "parado" ? `· ${trend[a.nfc]}` : ""}
           </span>
           <span className="block text-xs text-muted-foreground">{a.data} · {a.fonte}</span>
+        </button>
+      ))}
+      <h4 className="font-bold text-sm uppercase mt-4 mb-2 px-1">Rastreadores</h4>
+      {trackerAlerts.length === 0 && <p className="text-sm px-1 mb-3">Bateria e sinal dos rastreadores OK. ✔</p>}
+      {trackerAlerts.map((a) => (
+        <button key={a.key} onClick={() => onOpen(a.nfc)} className="w-full text-left bg-white mb-2 p-3 rounded-[15px] border-l-[8px] border-l-amber-500 text-sm">
+          <b className="block">{a.tipo === "bateria" ? "🔋" : "📵"} {a.titulo}</b>
+          Pulseira {a.nfc}{a.bebe ? ` · ${a.bebe}` : ""} — {a.detalhe}
         </button>
       ))}
       <h4 className="font-bold text-sm uppercase mt-4 mb-2 px-1">Pulseiras com GPS</h4>

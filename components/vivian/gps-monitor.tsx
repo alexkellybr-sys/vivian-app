@@ -1,10 +1,12 @@
 "use client"
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
-import { BellOff, Check, MapPin, Siren, Syringe } from "lucide-react"
+import { BatteryLow, BellOff, Check, MapPin, Siren, SignalZero, Syringe } from "lucide-react"
 import { api } from "@/lib/client"
 import type { AgendaItem, GpsState, Position } from "@/lib/types"
 import { doseKey, dueDoses, fmtDose, type Dose } from "@/lib/vacinas"
+import { trackerAlerts, type TrackerAlert } from "@/lib/tracker-alerts"
+import { chime } from "./alta-notices"
 
 type Trend = "afastando" | "aproximando" | "parado" | ""
 type Ctx = {
@@ -21,6 +23,7 @@ type Ctx = {
   vaccineDue: Dose[]
   applyDose: (d: Dose) => Promise<void>
   updateAgenda: (a: AgendaItem[]) => void
+  trackerAlerts: TrackerAlert[]
 }
 
 const GpsContext = createContext<Ctx | null>(null)
@@ -146,6 +149,18 @@ export function GpsProvider({ children, enabled, onOpenBracelet }: { children: R
   const [doseError, setDoseError] = useState<string | null>(null)
   const vaccineDue = dueDoses(state?.agenda || [], Math.max(now, Date.now()))
   const vaccineRinging = vaccineDue.filter((d) => !(snoozed[doseKey(d)] > now))
+
+  // avisos do rastreador: bateria baixa e sem sinal (OK esconde por 30 min neste aparelho)
+  const tAlerts = trackerAlerts(state?.rastreadores, state?.pulseiras || [], Math.max(now, Date.now()))
+  const [tSnoozed, setTSnoozed] = useState<Record<string, number>>({})
+  const tVisible = tAlerts.filter((a) => !(tSnoozed[a.key] > now))
+  const tSeen = useRef<Set<string> | null>(null)
+  const tKeys = tAlerts.map((a) => a.key).join(",")
+  useEffect(() => {
+    const keys = new Set(tKeys ? tKeys.split(",") : [])
+    if (tSeen.current && [...keys].some((k) => !tSeen.current!.has(k))) chime()
+    tSeen.current = keys
+  }, [tKeys])
   const updateAgenda = useCallback((a: AgendaItem[]) => setState((c) => (c ? { ...c, agenda: a } : c)), [])
   const snooze = (d: Dose) => setSnoozed((c) => ({ ...c, [doseKey(d)]: Date.now() + 10 * 60000 }))
   const applyDose = useCallback(
@@ -181,8 +196,29 @@ export function GpsProvider({ children, enabled, onOpenBracelet }: { children: R
   const nameOf = (nfc: string) => state?.pulseiras.find((p) => p.nfc === nfc)?.bebe || ""
 
   return (
-    <GpsContext.Provider value={{ state, error, rastreador, refresh, alarms, trend, silence, soundReady, enableSound, onOpenBracelet, vaccineDue, applyDose, updateAgenda }}>
+    <GpsContext.Provider value={{ state, error, rastreador, refresh, alarms, trend, silence, soundReady, enableSound, onOpenBracelet, vaccineDue, applyDose, updateAgenda, trackerAlerts: tAlerts }}>
       {children}
+      {tVisible.length > 0 && (
+        <div role="region" aria-label="Avisos do rastreador" className="fixed top-16 inset-x-0 lg:top-20 z-[95] px-3 flex justify-center pointer-events-none">
+          <div className="w-full max-w-[640px] lg:w-[460px] space-y-2 pointer-events-auto">
+            {tVisible.slice(0, 3).map((a) => (
+              <div key={a.key} className="rounded-[16px] bg-amber-500 text-black p-3 shadow-[0_10px_25px_rgba(0,0,0,0.3)]">
+                <p className="font-bold flex items-center gap-2">
+                  {a.tipo === "bateria" ? <BatteryLow className="w-5 h-5 shrink-0" /> : <SignalZero className="w-5 h-5 shrink-0" />}
+                  {a.titulo}
+                </p>
+                <p className="text-sm">
+                  Pulseira {a.nfc}{a.bebe ? ` · ${a.bebe}` : ""} — {a.detalhe}
+                </p>
+                <div className="mt-2 flex gap-2">
+                  <button className="flex-1 rounded-full bg-black text-white font-bold py-1.5 text-sm" onClick={() => onOpenBracelet?.(a.nfc)}>Abrir bebê</button>
+                  <button className="flex-1 rounded-full border-2 border-black font-bold py-1.5 text-sm" onClick={() => setTSnoozed((c) => ({ ...c, [a.key]: Date.now() + 30 * 60000 }))}>OK (30 min)</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {vaccineRinging.length > 0 && (
         <div role="alertdialog" aria-label="Hora da vacina" className="fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-0 z-[99] p-3 flex justify-center pointer-events-none">
           <div className="w-full max-w-[640px] lg:w-[420px] space-y-2 pointer-events-auto max-h-[60dvh] overflow-y-auto">
