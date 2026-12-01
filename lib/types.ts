@@ -59,4 +59,7 @@ export type AgendaItem = {
   por: string
 }
 
-export type GpsState = { cercas: Fence[]; posicoes: Position[]; pulseiras: BraceletSummary[]; agenda: AgendaItem[] }
+// situação do rastreador GPS de cada pulseira (vem do servidor Traccar)
+export type TrackerInfo = { imei: string; status?: string; sinal?: string; bateria?: string; fix?: string; valido?: boolean }
+
+export type GpsState = { cercas: Fence[]; posicoes: Position[]; pulseiras: BraceletSummary[]; agenda: AgendaItem[]; rastreadores?: Record<string, TrackerInfo>; rastreadorErro?: string }

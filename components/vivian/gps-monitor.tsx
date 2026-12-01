@@ -87,7 +87,7 @@ export function GpsProvider({ children, enabled, onOpenBracelet }: { children: R
   const refresh = useCallback(async () => {
     try {
       const data = await api.gps()
-      setState({ cercas: data.cercas, posicoes: data.posicoes, pulseiras: data.pulseiras, agenda: data.agenda || [] })
+      setState({ cercas: data.cercas, posicoes: data.posicoes, pulseiras: data.pulseiras, agenda: data.agenda || [], rastreadores: data.rastreadores || {}, rastreadorErro: data.rastreadorErro || "" })
       setRastreador(data.rastreador)
       setError(null)
       const t: Record<string, Trend> = {}

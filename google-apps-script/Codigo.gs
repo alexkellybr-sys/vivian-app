@@ -11,12 +11,13 @@
  * Instalação: Extensões → Apps Script → apague tudo → cole → Salvar
  *   Implantar → Nova implantação → App da Web → Executar como: Eu → Quem pode acessar: Qualquer pessoa
  *
- * Rastreador GPS (opcional, ex.: GF-07 enviando para um servidor Traccar):
- *   preencha TRACCAR_URL e TRACCAR_TOKEN abaixo, salve e rode a função "ativarRastreador" uma vez.
+ * Rastreador GPS (ex.: ZX908 4G enviando para um servidor Traccar):
+ *   na planilha, menu Vivian → "Configurar rastreador GPS" (pede o endereço do Traccar e o token).
+ *   O token fica guardado nas propriedades do script, não no código.
  */
 
-const TRACCAR_URL = ""   // ex.: "https://demo.traccar.org"
-const TRACCAR_TOKEN = "" // token da conta no Traccar (Configurações da conta → Token)
+const TRACCAR_URL = "" // deixe vazio: use o menu Vivian → Configurar rastreador GPS
+const TRACCAR_TOKEN = "" // deixe vazio (o token não deve ficar no código, que é público no GitHub)
 const SESSION_MINUTES = 60 // sai sozinho depois de 60 min sem uso
 
 const INDEX = "Pulseiras"
@@ -140,31 +141,105 @@ function session_(token, renew) {
 function logout_(token) { if (token) PropertiesService.getScriptProperties().deleteProperty("s_" + token) }
 
 // ───────────────────────── rastreador (Traccar) ─────────────────────────
+// O rastreador (ZX908 4G) manda a posição para um servidor Traccar; a cada 1 minuto este script
+// busca no Traccar a última posição de cada aparelho e grava na pulseira que tem o mesmo IMEI.
+function traccarConf_() {
+  const p = PropertiesService.getScriptProperties()
+  return { url: String(p.getProperty("TRACCAR_URL") || TRACCAR_URL || "").trim().replace(/\/+$/, ""), token: String(p.getProperty("TRACCAR_TOKEN") || TRACCAR_TOKEN || "").trim() }
+}
+function traccarOn_() { const c = traccarConf_(); return !!(c.url && c.token) }
+function traccarGet_(c, path) {
+  const r = UrlFetchApp.fetch(c.url + path, { headers: { Authorization: "Bearer " + c.token, Accept: "application/json" }, muteHttpExceptions: true })
+  const code = r.getResponseCode()
+  if (code === 401) throw new Error("o Traccar recusou o token (401). Gere um token novo e configure de novo.")
+  if (code !== 200) throw new Error("o Traccar respondeu " + code + ".")
+  return JSON.parse(r.getContentText() || "[]")
+}
+function fmtIso_(iso) {
+  if (!iso) return ""
+  const d = new Date(iso)
+  return isNaN(d.getTime()) ? "" : Utilities.formatDate(d, ss_().getSpreadsheetTimeZone(), "dd/MM/yyyy HH:mm")
+}
+// menu da planilha: pede o endereço e o token, testa e liga a busca automática
+function configurarRastreador() {
+  const ui = SpreadsheetApp.getUi()
+  const cur = traccarConf_()
+  const a = ui.prompt("Rastreador GPS – 1/2", "Endereço do servidor Traccar" + (cur.url ? " (atual: " + cur.url + ")" : "") + "\nex.: https://demo4.traccar.org", ui.ButtonSet.OK_CANCEL)
+  if (a.getSelectedButton() !== ui.Button.OK) return
+  const b = ui.prompt("Rastreador GPS – 2/2", "Token da conta no Traccar\n(no Traccar: Configurações → Conta → Token → gerar)", ui.ButtonSet.OK_CANCEL)
+  if (b.getSelectedButton() !== ui.Button.OK) return
+  const url = (a.getResponseText().trim() || cur.url).replace(/\/+$/, "")
+  const token = b.getResponseText().trim() || cur.token
+  if (!/^https?:\/\//.test(url) || !token) return ui.alert("Endereço ou token inválido. Nada foi alterado.")
+  PropertiesService.getScriptProperties().setProperties({ TRACCAR_URL: url, TRACCAR_TOKEN: token })
+  const msg = testarRastreador_()
+  if (msg.ok) ativarRastreador()
+  ui.alert((msg.ok ? "✔ " : "✖ ") + msg.text + (msg.ok ? "\n\nA busca automática (a cada 1 minuto) está ligada." : ""))
+}
+function testarRastreador() { SpreadsheetApp.getUi().alert(testarRastreador_().text) }
+function testarRastreador_() {
+  const c = traccarConf_()
+  if (!c.url || !c.token) return { ok: false, text: "Rastreador não configurado (menu Vivian → Configurar rastreador GPS)." }
+  try {
+    const devices = traccarGet_(c, "/api/devices")
+    const imeis = {}
+    list_().forEach(function (p) { if (p.gps) imeis[String(p.gps).trim()] = p })
+    const lines = devices.map(function (d) {
+      const p = imeis[String(d.uniqueId).trim()]
+      return "• " + (d.name || "?") + " – IMEI " + d.uniqueId + " – " + (d.status || "?") + (d.lastUpdate ? " (último sinal " + fmtIso_(d.lastUpdate) + ")" : "") +
+        (p ? " → pulseira " + p.nfc + (p.bebe ? " (" + p.bebe + ")" : "") : " → nenhuma pulseira com este IMEI")
+    })
+    return { ok: true, text: "Conectado ao Traccar. " + devices.length + " aparelho(s):\n" + (lines.join("\n") || "(cadastre o rastreador no Traccar com o IMEI dele)") }
+  } catch (e) {
+    return { ok: false, text: "Não conectou: " + e.message }
+  }
+}
+function desligarRastreador() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "sincronizarRastreador") ScriptApp.deleteTrigger(t) })
+  SpreadsheetApp.getUi().alert("Busca automática do rastreador desligada.")
+}
 function ativarRastreador() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "sincronizarRastreador") ScriptApp.deleteTrigger(t) })
   ScriptApp.newTrigger("sincronizarRastreador").timeBased().everyMinutes(1).create()
   sincronizarRastreador()
 }
+// estado de cada rastreador (bateria, último sinal, online) para o app mostrar
+function trackerInfo_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty("TRACKERS") || "{}") } catch (e) { return {} }
+}
 function sincronizarRastreador() {
-  if (!TRACCAR_URL || !TRACCAR_TOKEN) return 0
+  const c = traccarConf_()
+  if (!c.url || !c.token) return 0
   ensureSetup_()
+  const props = PropertiesService.getScriptProperties()
   const linked = list_().filter(function (p) { return p.gps })
   if (!linked.length) return 0
-  const base = TRACCAR_URL.replace(/\/$/, "")
-  const opt = { headers: { Authorization: "Bearer " + TRACCAR_TOKEN }, muteHttpExceptions: true }
-  const devices = JSON.parse(UrlFetchApp.fetch(base + "/api/devices", opt).getContentText() || "[]")
-  const positions = JSON.parse(UrlFetchApp.fetch(base + "/api/positions", opt).getContentText() || "[]")
-  const props = PropertiesService.getScriptProperties()
+  let devices, positions
+  try {
+    devices = traccarGet_(c, "/api/devices")
+    positions = traccarGet_(c, "/api/positions")
+    props.deleteProperty("TRACCAR_ERRO")
+  } catch (e) {
+    props.setProperty("TRACCAR_ERRO", now_() + " – " + e.message)
+    return 0
+  }
+  const info = {}
   let sent = 0
   linked.forEach(function (p) {
+    const nfc = String(p.nfc).replace(/^0+(?=.)/, "")
     const d = devices.filter(function (x) { return String(x.uniqueId).trim() === String(p.gps).trim() })[0]
-    const pos = d && positions.filter(function (x) { return x.deviceId === d.id })[0]
+    if (!d) { info[nfc] = { imei: p.gps, status: "não cadastrado no Traccar" }; return }
+    const pos = positions.filter(function (x) { return x.deviceId === d.id })[0]
+    const at = (pos && pos.attributes) || {}
+    const bat = at.batteryLevel != null ? Math.round(Number(at.batteryLevel)) + "%" : at.battery != null ? Number(at.battery).toFixed(2) + " V" : ""
+    info[nfc] = { imei: p.gps, status: d.status || "", sinal: fmtIso_(d.lastUpdate), bateria: bat, fix: pos ? fmtIso_(pos.fixTime) : "", valido: !!(pos && pos.valid) }
     if (!pos || !pos.valid || (pos.latitude === 0 && pos.longitude === 0)) return
-    if (props.getProperty("t_" + p.nfc) === pos.fixTime) return
-    savePosition_({ nfc: p.nfc, lat: pos.latitude, lng: pos.longitude, acc: pos.accuracy || 0, fonte: "rastreador " + (d.name || p.gps) }, "rastreador")
-    props.setProperty("t_" + p.nfc, pos.fixTime)
+    if (props.getProperty("t_" + nfc) === String(pos.fixTime)) return
+    savePosition_({ nfc: nfc, lat: pos.latitude, lng: pos.longitude, acc: pos.accuracy || 0, fonte: "rastreador " + (d.name || p.gps) + (bat ? " · bateria " + bat : "") }, "rastreador")
+    props.setProperty("t_" + nfc, String(pos.fixTime))
     sent++
   })
+  props.setProperty("TRACKERS", JSON.stringify(info))
   return sent
 }
 
@@ -609,7 +684,8 @@ function doGet(e) {
     if (p.action === "list") return json_({ ok: true, pulseiras: list_() })
     if (p.action === "fences") return json_({ ok: true, cercas: fences_() })
     if (p.action === "positions") return json_({ ok: true, posicoes: positions_() })
-    if (p.action === "gps") return json_({ ok: true, cercas: fences_(), posicoes: positions_(), pulseiras: list_(), agenda: agenda_(), rastreador: !!(TRACCAR_URL && TRACCAR_TOKEN) })
+    if (p.action === "gps") return json_({ ok: true, cercas: fences_(), posicoes: positions_(), pulseiras: list_(), agenda: agenda_(), rastreador: traccarOn_(),
+      rastreadores: trackerInfo_(), rastreadorErro: PropertiesService.getScriptProperties().getProperty("TRACCAR_ERRO") || "" })
     const sheet = braceletSheet_(p.nfc)
     if (!sheet) return json_({ ok: false, notFound: true, error: "Pulseira " + p.nfc + " não cadastrada." })
     return json_({ ok: true, pulseira: readBracelet_(sheet) })
@@ -669,7 +745,9 @@ function doPost(e) {
 
 // Menu na planilha: Vivian → Preparar abas (opcional; o app também prepara sozinho)
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu("Vivian").addItem("Preparar abas", "prepararAbas").addToUi()
+  SpreadsheetApp.getUi().createMenu("Vivian").addItem("Preparar abas", "prepararAbas").addSeparator()
+    .addItem("Configurar rastreador GPS", "configurarRastreador").addItem("Testar rastreador", "testarRastreador")
+    .addItem("Desligar rastreador", "desligarRastreador").addToUi()
 }
 function prepararAbas() {
   ensureSetup_()

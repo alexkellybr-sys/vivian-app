@@ -19,6 +19,7 @@ const emptyDraft = (): Draft => ({ nome: "", tipo: "permitida", forma: "poligono
 
 export function GpsTab({ nfc, imei }: { nfc: string; imei: string }) {
   const { state, refresh, trend, rastreador, error } = useGps()
+  const tracker = state?.rastreadores?.[nfc.replace(/^0+(?=.)/, "")]
   const [draft, setDraft] = useState<Draft | null>(null)
   const [testMode, setTestMode] = useState(false)
   const [tracking, setTracking] = useState(false)
@@ -162,6 +163,19 @@ export function GpsTab({ nfc, imei }: { nfc: string; imei: string }) {
           <b>Rastreador:</b> {imei ? `IMEI ${imei}` : "nenhum ligado (preencha o IMEI no fim desta aba)"} ·{" "}
           {rastreador ? "servidor de rastreamento conectado" : "servidor de rastreamento não configurado"}
         </p>
+        {imei && tracker && (
+          <div role="status" aria-label="Situação do rastreador" className="flex flex-wrap gap-2 text-xs">
+            <span className={`rounded-full px-2 py-0.5 font-bold ${tracker.status === "online" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>
+              {tracker.status === "online" ? "● online" : tracker.status === "offline" ? "● offline" : tracker.status || "sem dados"}
+            </span>
+            {tracker.bateria && (
+              <span className={`rounded-full px-2 py-0.5 font-bold ${/^\d+%$/.test(tracker.bateria) && parseInt(tracker.bateria) <= 20 ? "bg-red-100 text-red-800" : "bg-white"}`}>🔋 {tracker.bateria}</span>
+            )}
+            {tracker.sinal && <span className="rounded-full px-2 py-0.5 bg-white">último sinal {tracker.sinal}</span>}
+            {tracker.fix && !tracker.valido && <span className="rounded-full px-2 py-0.5 bg-orange-100 text-orange-800">sem GPS (última posição {tracker.fix})</span>}
+          </div>
+        )}
+        {state?.rastreadorErro && <p className="text-xs text-red-700">Servidor de rastreamento: {state.rastreadorErro}</p>}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="w-5 h-5 accent-primary" checked={tracking} onChange={(e) => (e.target.checked ? startTracking() : stopTracking())} />
           <Smartphone className="w-4 h-4" /> Usar o GPS deste celular como rastreador
