@@ -382,7 +382,7 @@ function ImeiCard({ bracelet, onSaved }: { bracelet: Bracelet; onSaved: (b: Brac
   return (
     <div className="mt-4">
       <Card>
-        <Field def={{ name: IMEI_FIELD, label: "IMEI do rastreador GPS", inputMode: "numeric", placeholder: "número do aparelho GF-07" }} value={imei} onChange={setImei} />
+        <Field def={{ name: IMEI_FIELD, label: "IMEI do rastreador GPS", inputMode: "numeric", placeholder: "IMEI de 15 números do rastreador (ex.: ZX908)" }} value={imei} onChange={setImei} />
         <SaveButton status={status} disabled={!changed} onClick={() => run(setStatus, async () => onSaved(await api.save({ nfc: bracelet.nfc, aba: "Dados", dados: { [IMEI_FIELD]: imei.trim() } })))} />
       </Card>
     </div>
